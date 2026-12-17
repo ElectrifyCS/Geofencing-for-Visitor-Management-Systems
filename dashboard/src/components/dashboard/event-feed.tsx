@@ -26,18 +26,22 @@ export function EventFeed({
   minSeverity,
   onMinSeverity,
   newestId,
+  sourceLabel = "EventLog.subscribe()",
+  formatTimestamp = fmt,
 }: {
   events: VmsEvent[];
   minSeverity: Severity;
   onMinSeverity: (s: Severity) => void;
   newestId: number | null;
+  sourceLabel?: string;
+  formatTimestamp?: (timestamp: number) => string;
 }) {
   const levels: Severity[] = ["info", "warning", "alert", "critical"];
   return (
     <section className="flex min-h-0 flex-1 flex-col rounded-2xl bg-surface p-3 shadow-[var(--shadow-border)] sm:p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-medium tracking-tight text-fg">Event stream</h2>
-        <p className="font-mono text-xs text-subtle">EventLog.subscribe()</p>
+        <p className="font-mono text-xs text-subtle">{sourceLabel}</p>
       </div>
       <div className="mb-3 flex gap-1 rounded-xl bg-bg p-1">
         {levels.map((s) => (
@@ -68,7 +72,7 @@ export function EventFeed({
               )}
             >
               <time className="w-12 shrink-0 font-mono text-xs tabular-nums text-subtle">
-                {fmt(e.timestamp_s)}
+                {formatTimestamp(e.timestamp_s)}
               </time>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">

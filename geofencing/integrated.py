@@ -578,6 +578,59 @@ class IntegratedVisitorManagement:
             "host_id": host_id, "granted": granted, "refused": refused,
         }
 
+    def check_out_visitor(self, visitor_id: str) -> Dict:
+        """Check out a visitor and remove live tracking and authorization state."""
+        visitor = self.vms.active_visitors.get(visitor_id)
+        if visitor is None:
+            return self.vms.check_out_visitor(visitor_id)
+
+        self.state_store.delete(f"zone_lock:{visitor_id}")
+        result = self.vms.check_out_visitor(visitor_id)
+        if result.get("status") != "SUCCESS":
+            return result
+
+        tag_id = self.tag_registry.tag_for_guest(visitor_id)
+        if tag_id:
+            self.unassign_tag(tag_id)
+        self.vms.badge_gps_correlations.pop(visitor_id, None)
+        self.vms.badge_system.visitor_badge_map.pop(visitor_id, None)
+        self.last_known_positions.pop(visitor_id, None)
+        self.last_known_zones.pop(visitor_id, None)
+        self.zone_lock_trackers.pop(visitor_id, None)
+        self.presence_tracker.forget(visitor_id)
+        self.reliability_warmup.forget(visitor_id)
+        self.permit_registry.revoke_for_visitor(visitor_id)
+        if self.dwell_monitor:
+            self.dwell_monitor.forget(visitor_id)
+        detector = self.tag_drop_detectors.pop(visitor_id, None)
+        if detector:
+            detector.forget(visitor_id)
+        self.tether_monitors.pop(visitor_id, None)
+        self.zone_entry_authorized = {
+            key: authorized
+            for key, authorized in self.zone_entry_authorized.items()
+            if key[0] != visitor_id
+        }
+        for zone_id, entries in list(self.recent_zone_entries.items()):
+            remaining = [entry for entry in entries if entry[0] != visitor_id]
+            if remaining:
+                self.recent_zone_entries[zone_id] = remaining
+            else:
+                self.recent_zone_entries.pop(zone_id, None)
+        self.escort_assignments = {
+            guest_id: host_id
+            for guest_id, host_id in self.escort_assignments.items()
+            if guest_id != visitor_id and host_id != visitor_id
+        }
+        self.event_log.log(
+            datetime.now().timestamp(),
+            "visitor_checked_out",
+            visitor_id,
+            f"Visitor {visitor.name} checked out",
+            source_module="integrated",
+        )
+        return result
+
     def is_escort_present(
         self, visitor_id: str, position: PositionSample, max_distance_ft: float = 20.0
     ) -> bool:

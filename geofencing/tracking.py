@@ -152,6 +152,11 @@ class DwellMonitor:
             )
         return None
 
+    def forget(self, entity_id: str) -> None:
+        for key in [key for key in self._entry_times if key[0] == entity_id]:
+            self._entry_times.pop(key, None)
+            self._alerted.discard(key)
+
 
 # ---------------------------------------------------------------------------
 # Zone-transition debouncing (ping-pong prevention)

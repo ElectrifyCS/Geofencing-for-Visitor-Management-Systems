@@ -10,6 +10,14 @@ export default defineConfig(({ command, isPreview }) => ({
     host: "0.0.0.0",
     port: 8080,
     strictPort: true,
+    proxy: process.env.VMS_API_PROXY_URL
+      ? {
+          "/v1": {
+            target: process.env.VMS_API_PROXY_URL,
+            changeOrigin: false,
+          },
+        }
+      : undefined,
   },
   preview: {
     host: "127.0.0.1",

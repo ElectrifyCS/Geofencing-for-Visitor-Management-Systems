@@ -534,7 +534,10 @@ Geofencing-for-Visitor-Management-Systems/
 │   ├── integrated.py        # wires the v2 modules into VisitorManagementSystem
 │   ├── elevator_tracking.py # 1D Kalman vertical tracking, accelerometer + beacon fusion
 │   ├── permits.py           # time-windowed zone/floor authorization
-│   └── state_store.py       # restart-surviving state (ZoneLockTracker so far), Redis-backed
+│   ├── state_store.py       # restart-surviving state (ZoneLockTracker so far), Redis-backed
+│   └── rest_api.py          # WSGI REST adapter for visitor, position, badge, and event APIs
+├── tests/
+│   └── test_rest_api.py     # REST contract, auth, validation, and retry tests
 ├── demo.py                  # self-contained demo (produces the two images above)
 ├── Geofencing.py             # thin backwards-compatible entry point
 ├── live_event_dashboard.html       # live map, playback, breach alerts, boundary drawing tools
@@ -597,6 +600,124 @@ python Geofencing.py
 ```
 
 The script runs a self-contained demonstration with synthetic visitors and simulated GPS paths, and writes the two images shown above to `assets/`. No real location data is required or included.
+
+## REST integration with an existing VMS
+
+`geofencing.rest_api.create_app()` provides a dependency-free WSGI adapter
+around an already-configured `IntegratedVisitorManagement` instance. Mount it
+in the existing VMS's authenticated WSGI server, or route a same-origin API
+path to it through an authenticated reverse proxy. The adapter does not make
+access decisions; it invokes the existing check-in, position-update, and
+check-out logic and exposes the resulting `EventLog`.
+
+The host must configure the facility zones and integration engine before
+creating the adapter, and provide its existing authorization policy:
+
+```python
+from geofencing.rest_api import create_app
+
+api = create_app(integrated, authorize=existing_vms_authorize)
+```
+
+For a local smoke test only, serve that configured WSGI app on loopback:
+
+```python
+from wsgiref.simple_server import make_server
+
+with make_server("127.0.0.1", 8082, api) as server:
+    server.serve_forever()
+```
+
+`authorize(environ)` must return `True` only for authenticated requests. It is
+called for all routes except `/health`; do not trust identity headers unless an
+authenticated proxy strips caller-supplied copies and sets them itself. Keep
+the adapter behind that authorization boundary rather than exposing it
+directly.
+
+Routes:
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/v1/visitors/check-in` | Register a visitor, bind the issued tag and privilege, and create permits |
+| `POST` | `/v1/visitors/{visitor_id}/positions` | Process a position through the existing detection pipeline |
+| `POST` | `/v1/visitors/{visitor_id}/badge-events` | Correlate a badge-reader event with its reported position |
+| `POST` | `/v1/visitors/{visitor_id}/check-out` | Check out the visitor and release their tag |
+| `GET` | `/v1/events?after_id=0&limit=100` | Poll events in event-ID order; continue with `next_after_id` and `stream_id` |
+
+Every `POST` requires an `Idempotency-Key`. Retries with the same key and
+request body return the original response; reusing a key for a different
+request returns `409 Conflict`. The deduplication cache is in memory (10,000
+recent requests), so it does not provide exactly-once processing across
+restarts; the upstream VMS should retain its own request IDs and retry
+carefully.
+The response's `stream_id` changes whenever the adapter process starts. Send it
+back on the next poll; if it changed, the adapter returns events from the
+current process instead of leaving a client stuck on an old event cursor.
+
+The adapter contract tests run with:
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Example check-in body:
+
+```json
+{
+  "visitor_id": "V-1042",
+  "name": "Alex Visitor",
+  "tag_id": "TAG-042",
+  "tag_type": "standard",
+  "destinations": ["main_lobby"],
+  "entry_time": "2026-12-16T08:30:00Z",
+  "duration_hours": 4
+}
+```
+
+Example position body (coordinates are metres; `timestamp_s` is Unix epoch
+seconds):
+
+```json
+{
+  "timestamp_s": 1797410000,
+  "position": [12.4, 8.1, 1.5],
+  "sigma_m": 0.6,
+  "zone_id": "main_lobby"
+}
+```
+
+Example badge-event body (reader and GPS coordinates must use the same metre
+coordinate system):
+
+```json
+{
+  "timestamp_s": 1797410000,
+  "badge_tag": "TAG-042",
+  "reader_location": "main-lobby-gate",
+  "reader_position": [12.0, 8.0],
+  "gps_position": [12.4, 8.1],
+  "event_type": "entry"
+}
+```
+
+The dashboard can read the real event feed instead of running the synthetic
+simulation:
+
+```bash
+VMS_API_PROXY_URL=http://127.0.0.1:8082 \
+VITE_VMS_DATA_SOURCE=live \
+VITE_VMS_EVENTS_URL=/v1/events \
+npm run dev
+```
+
+In development, `VMS_API_PROXY_URL` makes Vite forward `/v1/*` requests to the
+Python service while keeping the browser request same-origin. Route that path
+through the existing authentication policy; production deployments need the
+equivalent reverse-proxy rule. Live mode intentionally shows events
+and event-derived counts only; it does not display simulated positions as if
+they came from real sensors. Mapping real visitors requires agreeing on the
+existing VMS's coordinate/floor contract first. The integration is reporting
+only and must run in shadow mode until its field behavior is validated.
 
 ## Requirements
 
