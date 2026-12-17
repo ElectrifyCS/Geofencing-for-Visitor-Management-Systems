@@ -141,6 +141,10 @@ class PresenceTracker:
     def is_present(self, entity_id: str) -> bool:
         return entity_id in self._last_seen and entity_id not in self._exited
 
+    def forget(self, entity_id: str) -> None:
+        self._last_seen.pop(entity_id, None)
+        self._exited.discard(entity_id)
+
 
 # ---------------------------------------------------------------------------
 # Proximity dispatch

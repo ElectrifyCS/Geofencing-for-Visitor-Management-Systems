@@ -40,6 +40,7 @@ const BASE_SEVERITY_SCORE: Record<string, number> = {
   stairwell_loiter: 6,
   repeat_breach_pattern: 9,
   guard_dispatched: 0,
+  badge_gps_mismatch: 7,
 };
 
 /**

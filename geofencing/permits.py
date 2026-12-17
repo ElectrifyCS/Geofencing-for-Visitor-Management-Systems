@@ -72,6 +72,9 @@ class PermitRegistry:
     def add(self, permit: Permit) -> None:
         self._permits.append(permit)
 
+    def revoke_for_visitor(self, visitor_id: str) -> None:
+        self._permits = [permit for permit in self._permits if permit.visitor_id != visitor_id]
+
     def check(
         self, visitor_id: str, zone_id: str, now: datetime, escort_present: bool = False
     ) -> Tuple[bool, str]:

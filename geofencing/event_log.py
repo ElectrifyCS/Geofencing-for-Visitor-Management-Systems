@@ -68,6 +68,7 @@ _BASE_SEVERITY_SCORE: Dict[str, int] = {
     "stuck_between_floors": 7,
     "spoofing_detected": 9,
     "alert_suppressed_warmup": 2,  # informational on its own; risk_level can still push it to WARNING
+    "badge_gps_mismatch": 7,
 }
 
 # ZoneProfile.risk_level adds to the score -- "prohibited" adds more

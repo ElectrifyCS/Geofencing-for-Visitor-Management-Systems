@@ -281,6 +281,9 @@ class TagDropDetector:
             return TagDropAlert(entity_id=sample.entity_id, stationary_for_s=span_s, position_std_m=std)
         return None
 
+    def forget(self, entity_id: str) -> None:
+        self._history.pop(entity_id, None)
+
 
 class ReliabilityWarmup:
     """
@@ -322,6 +325,10 @@ class ReliabilityWarmup:
         is_warming_up = count < self.warmup_readings
         self._readings_since_reappearance[entity_id] = count + 1
         return is_warming_up
+
+    def forget(self, entity_id: str) -> None:
+        self._last_seen.pop(entity_id, None)
+        self._readings_since_reappearance.pop(entity_id, None)
 
 
 if __name__ == "__main__":
